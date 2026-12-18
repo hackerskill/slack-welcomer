@@ -51,7 +51,7 @@ def user_is_cm(channel_id):
     except requests.RequestException:
         return False
 
-def handle_request(respond, command, logger):
+def verify_request(respond, command, logger):
     logger.info(f"Called by {command['user_name']}({command['user_id']}) in channel {command['channel_name']}({command['channel_id']}) using command {command['command']}")
     channel_id=command.get("channel_id")
     user_id=command.get("user_id")
@@ -59,22 +59,81 @@ def handle_request(respond, command, logger):
     managers=user_is_cm(channel_id)
     if managers is None:
         respond(f"Channel <#{channel_id}> is a private channel. This command can only be used in public channels.")
-        return
+        return False
     elif user_id in managers:
-        respond(f"You are a channel manager for the <#{channel_id}>. Only channel managers can use this command.")
+        return True
     else:
         respond(f"You are not a channel manager for the <#{channel_id}>. Only channel managers can use this command.")
-        return
+        return False
+
+def handle_optin(respond, command, logger):
+    channel_id=command.get("channel_id")
+    user_id=command.get("user_id")
+
+    custom=command.get("text", "").strip()
+
+    with db_lock:
+        db=load_db()
+        if channel_id not in db.get("channels", {}):
+            if custom:
+                db["channels"][channel_id]={"enabled": True, "opted_in_by": user_id, "last_updated": datetime.now(timezone.utc).isoformat(), "message": custom}
+            else:
+                db["channels"][channel_id]={"enabled": True, "opted_in_by": user_id, "last_updated": datetime.now(timezone.utc).isoformat(), "message": default_message}
+            save_db(db)
+            respond(f"Welcome messages have been enabled for <#{channel_id}>.")
+        else:
+            if db["channels"][channel_id]["enabled"]:
+                if custom==db.get("channels", {}).get(channel_id, {}).get("message"):
+                    respond(f"Welcome message for <#{channel_id}> are already enabled with same message.")
+                elif custom=="":
+                    respond(f"Welcome message for <#{channel_id}> are already enabled. To update the message, provide a new message after the command.")
+                else:
+                    db["channels"][channel_id]["message"]=custom
+                    db["channels"][channel_id]["last_updated"]=datetime.now(timezone.utc).isoformat()
+                    save_db(db)
+                    respond(f"Welcome message for <#{channel_id}> has been updated.")
+            else:
+                db["channels"][channel_id]["enabled"]=True
+                db["channels"][channel_id]["opted_in_by"]=user_id
+                db["channels"][channel_id]["last_updated"]=datetime.now(timezone.utc).isoformat()
+                if custom:
+                    db["channels"][channel_id]["message"]=custom
+                save_db(db)
+                respond(f"Welcome messages have been enabled for <#{channel_id}>.")
+
+def handle_optout(respond, command, logger):
+    channel_id=command.get("channel_id")
+    user_id=command.get("user_id")
+
+    with db_lock:
+        db=load_db()
+        if channel_id not in db.get("channels", {}):
+            respond(f"Welcome messages are already disabled for <#{channel_id}>.")
+        else:
+            if not db["channels"][channel_id]["enabled"]:
+                respond(f"Welcome messages are already disabled for <#{channel_id}>.")
+            else:
+                db["channels"][channel_id]["enabled"]=False
+                db["channels"][channel_id]["opted_in_by"]=user_id
+                db["channels"][channel_id]["last_updated"]=datetime.now(timezone.utc).isoformat()
+                save_db(db)
+                respond(f"Welcome messages have been disabled for <#{channel_id}>.")
 
 @app.command("/welcome-optin")
 def handle_some_command(ack, respond, command, logger):
     ack()
-    handle_request(respond, command, logger)
+    if not verify_request(respond, command, logger):
+        return
+
+    handle_optin(respond, command, logger)
 
 @app.command("/welcome-optout")
 def handle_some_command(ack, respond, command, logger):
     ack()
-    handle_request(respond, command, logger)
+    if not verify_request(respond, command, logger):
+        return
+
+    handle_optout(respond, command, logger)
 
 if __name__ == "__main__":
     if app_token:
