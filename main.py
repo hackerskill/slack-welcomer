@@ -18,6 +18,8 @@ db_path=os.environ.get("DB_PATH", "welcome_db.json")
 
 app=App(token=bot_token, signing_secret=signing_secret)
 
+bot_user_id=app.client.auth_test()["user_id"]
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s"
@@ -120,8 +122,10 @@ def handle_optout(respond, command, logger):
                 respond(f"Welcome messages have been disabled for <#{channel_id}>.")
 
 @app.command("/welcome-optin")
-def handle_some_command(ack, respond, command, logger):
+def handle_some_command(ack, respond, command, logger, client):
     ack()
+    channel_id=command.get("channel_id")
+    client.conversations_join(channel=channel_id)
     if not verify_request(respond, command, logger):
         return
 
@@ -134,6 +138,20 @@ def handle_some_command(ack, respond, command, logger):
         return
 
     handle_optout(respond, command, logger)
+
+@app.event("member_joined_channel")
+def on_join(event, client):
+    channel=event["channel"]
+    user=event["user"]
+
+    if user==bot_user_id:
+        return
+    with db_lock:
+        file=load_db()["channels"].get(channel)
+    if not file:
+        return
+    text=file["message"].replace("{user}", user).replace("{channel}", channel)
+    client.chat_postMessage(channel=channel, text=text)
 
 if __name__ == "__main__":
     if app_token:
