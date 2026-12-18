@@ -2,6 +2,7 @@ import os
 import logging
 import threading
 import json
+from datetime import datetime, timezone
 from dotenv import load_dotenv
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
@@ -22,7 +23,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s"
 )
 
-default_message="Welcome to <#{channel}>, <@{user}>! 👋"
+default_message="Welcome to <#{channel}>, <@{user}>, glad you're here!"
 
 db_lock=threading.Lock()
 
